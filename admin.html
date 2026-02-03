@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Painel de TI - Potiguar Honda</title>
+  <link rel="icon" href="logo.png">
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;background:#eef2f4;margin:0;padding:0}
+    header{background:#c00000;color:#fff;padding:14px;text-align:center}
+    .wrap{max-width:1000px;margin:24px auto;padding:18px}
+    .card{background:#fff;padding:16px;border-radius:10px;box-shadow:0 8px 20px rgba(0,0,0,0.08);margin-bottom:16px}
+    .login{max-width:380px;margin:20px auto}
+    input,select,button{width:100%;padding:10px;margin-top:8px;border-radius:6px;border:1px solid #d0d0d0}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid #eee;text-align:left}
+    .badge{display:inline-block;padding:6px 10px;border-radius:6px;background:#f0f0f0}
+    .btn-small{padding:6px 10px;border-radius:6px;border:none;cursor:pointer;margin-right: 5px;}
+    .btn-primary{background:#c00000;color:#fff}
+  </style>
+</head>
+<body>
+  <header>
+    <img src="logo.png" alt="Potiguar Honda" style="height:48px"><br>
+    <h2 style="margin:6px 0 0 0">Painel de TI – Potiguar Honda</h2>
+  </header>
+
+  <div class="wrap">
+    <div id="loginCard" class="card login">
+      <h3>Acesso do TI</h3>
+      <label>Usuário</label>
+      <input id="user" placeholder="usuário (ex: ricardodezio)"/>
+      <label>Senha</label>
+      <input id="pass" type="password" placeholder="senha"/>
+      <button id="loginBtn" class="btn-primary">Entrar</button>
+      <p class="note" style="font-size:13px;color:#666;margin-top:8px">Usuário: `ricardodezio`, Senha: `helpdesk`</p>
+    </div>
+
+    <div id="panel" style="display:none">
+      <div class="card">
+        <h3>Chamados Abertos</h3>
+        <table id="ticketsTable">
+          <thead><tr><th>Protocolo</th><th>Setor</th><th>Solicitante</th><th>Criado em</th><th>Status</th><th>Ações</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Filtros</h3>
+        <label>Status</label>
+        <select id="filterStatus">
+          <option value="">Todos</option>
+          <option value="aberto">Aberto</option>
+          <option value="em andamento">Em andamento</option>
+          <option value="finalizado">Finalizado</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+  <script>
+    // ---- CONFIGURAÇÃO INSERIDA ----
+    const firebaseConfig = {
+      apiKey: "AIzaSyAHgjuBqpvuzSSg8uYgovNUhxG7W8OhmPM",
+      authDomain: "painel-ti-potiguar-honda.firebaseapp.com",
+      projectId: "painel-ti-potiguar-honda",
+      storageBucket: "painel-ti-potiguar-honda.firebasestorage.app",
+      messagingSenderId: "968219253330",
+      appId: "1:968219253330:web:01db9655deddf4a6df5d8b",
+      measurementId: "G-9HQKPYLYN6"
+    };
+    // ------------------------
+
+    // Credenciais simples (client-side). Para produção, use Firebase Auth.
+    const ADMIN_USER = "ricardodezio";
+    const ADMIN_PASS = "helpdesk";
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    const loginCard = document.getElementById('loginCard');
+    const panel = document.getElementById('panel');
+    const loginBtn = document.getElementById('loginBtn');
+    const ticketsTableBody = document.querySelector('#ticketsTable tbody');
+    const filterStatus = document.getElementById('filterStatus');
+
+    loginBtn.addEventListener('click', () => {
+      const u = document.getElementById('user').value.trim();
+      const p = document.getElementById('pass').value;
+      if (u === ADMIN_USER && p === ADMIN_PASS) {
+        loginCard.style.display = 'none';
+        panel.style.display = 'block';
+        startListener();
+      } else {
+        alert('Usuário ou senha incorretos.');
+      }
+    });
+
+    filterStatus.addEventListener('change', () => {
+      // restart listener with new filter
+      startListener();
+    });
+
+    let unsubscribe = null;
+    function startListener() {
+      if (unsubscribe) unsubscribe();
+      const status = filterStatus.value;
+      
+      // Se não houver login, o listener não será iniciado
+      if (panel.style.display !== 'block') return;
+
+      let q = db.collection('tickets').orderBy('createdAt','desc').limit(200);
+      if (status) q = q.where('status','==',status).orderBy('createdAt','desc');
+      
+      unsubscribe = q.onSnapshot(snapshot => {
+        ticketsTableBody.innerHTML = '';
+        snapshot.forEach(doc => {
+          const d = doc.data();
+          const tr = document.createElement('tr');
+          const created = d.createdAt && d.createdAt.toDate ? d.createdAt.toDate().toLocaleString() : '';
+          
+          // Renderiza o status com uma cor simples
+          let statusColor = '#f0f0f0';
+          if (d.status === 'aberto') statusColor = '#ffdddd';
+          if (d.status === 'em andamento') statusColor = '#fff6dd';
+          if (d.status === 'finalizado') statusColor = '#ddffdd';
+
+          tr.innerHTML = `<td>${d.protocolo||''}</td>
+                          <td>${d.setor||''}</td>
+                          <td>${d.solicitante||''}</td>
+                          <td>${created}</td>
+                          <td><span class="badge" style="background:${statusColor};">${d.status||''}</span></td>
+                          <td>
+                            <button class="btn-small btn-primary" onclick="viewTicket('${doc.id}')">Ver</button>
+                            <button class="btn-small" style="background:#ff9800; color:#fff;" onclick="changeStatus('${doc.id}','em andamento')">Em Andamento</button>
+                            <button class="btn-small" style="background:#4CAF50; color:#fff;" onclick="changeStatus('${doc.id}','finalizado')">Finalizar</button>
+                          </td>`;
+          ticketsTableBody.appendChild(tr);
+        });
+      }, err => {
+        console.error("Erro no Listener do Firestore. Verifique as regras de segurança.", err);
+        // Não usar alert, mas podemos mostrar uma mensagem de erro no painel se necessário
+      });
+    }
+
+    window.viewTicket = async function(id) {
+      const doc = await db.collection('tickets').doc(id).get();
+      const d = doc.data();
+      
+      // Custom Modal em vez de alert
+      const created = d.createdAt && d.createdAt.toDate ? d.createdAt.toDate().toLocaleString() : 'N/A';
+      
+      const modal = document.createElement('div');
+      modal.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:flex;justify-content:center;align-items:center;z-index:100;";
+      modal.innerHTML = `
+        <div style="background:#fff;padding:25px;border-radius:10px;width:90%;max-width:450px;box-shadow:0 10px 30px rgba(0,0,0,0.3);">
+          <h4 style="margin-top:0;">Detalhes do Chamado: ${d.protocolo}</h4>
+          <p><strong>Setor:</strong> ${d.setor}</p>
+          <p><strong>Solicitante:</strong> ${d.solicitante}</p>
+          <p><strong>Criado em:</strong> ${created}</p>
+          <p><strong>Status:</strong> <span class="badge" style="background:#e0e0e0; padding: 4px 8px; border-radius: 4px;">${d.status}</span></p>
+          <p><strong>Problema:</strong></p>
+          <pre style="background:#f4f4f4; padding:10px; border-radius:6px; white-space: pre-wrap;">${d.problema}</pre>
+          <button style="margin-top:15px; background:#c00000; color:#fff; border:none; padding:10px; border-radius:6px; width:100%; cursor:pointer;" onclick="this.closest('div').parentElement.remove()">Fechar</button>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    window.changeStatus = async function(id, status) {
+      const confirmed = window.confirm(`Tem certeza que deseja mudar o status para "${status}"?`);
+      if (confirmed) {
+        await db.collection('tickets').doc(id).update({status: status});
+      }
+    }
+  </script>
+</body>
+</html>

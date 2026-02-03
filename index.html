@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Solicitação de TI - Potiguar Honda</title>
+  <link rel="icon" href="logo.png">
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;background:#f4f4f4;margin:0;padding:0}
+    header{background:#c00000;color:#fff;padding:18px;text-align:center}
+    .container{max-width:700px;background:#fff;margin:32px auto;padding:22px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,0.08)}
+    label{font-weight:600;margin-top:12px;display:block}
+    input,select,textarea{width:100%;padding:10px;margin-top:6px;border:1px solid #cfcfcf;border-radius:6px;font-size:15px}
+    button{background:#c00000;color:#fff;border:none;padding:12px;border-radius:8px;font-size:16px;width:100%;margin-top:18px;cursor:pointer}
+    .note{font-size:13px;color:#666;margin-top:10px}
+    .success{background:#e6ffed;border:1px solid #b7f0c7;padding:10px;border-radius:6px;margin-top:12px;color:#0a662a}
+  </style>
+</head>
+<body>
+  <header>
+    <img src="logo.png" alt="Potiguar Honda" style="height:56px"><br>
+    <h1 style="margin:6px 0 0 0">Solicitação de TI - Potiguar Honda</h1>
+  </header>
+
+  <div class="container">
+    <form id="ticketForm">
+      <label for="setor">Setor</label>
+      <select id="setor" required>
+        <option value="">Selecione...</option>
+        <option>Comercial</option>
+        <option>Financeiro</option>
+        <option>Marketing</option>
+        <option>Oficina</option>
+        <option>Peças</option>
+        <option>Diretoria</option>
+      </select>
+
+      <label for="problema">Problema apresentado</label>
+      <textarea id="problema" required></textarea>
+
+      <label for="nome">Nome do solicitante</label>
+      <input id="nome" type="text" required/>
+
+      <button type="submit">Enviar solicitação</button>
+    </form>
+
+    <div id="msg" class="note" style="display:none"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyAHgjuBqpvuzSSg8uYgovNUhxG7W8OhmPM",
+      authDomain: "painel-ti-potiguar-honda.firebaseapp.com",
+      projectId: "painel-ti-potiguar-honda",
+      storageBucket: "painel-ti-potiguar-honda.firebasestorage.app",
+      messagingSenderId: "968219253330",
+      appId: "1:968219253330:web:01db9655deddf4a6df5d8b",
+      measurementId: "G-9HQKPYLYN6"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    const form = document.getElementById('ticketForm');
+    const msg = document.getElementById('msg');
+
+    // URL do seu Google Apps Script (Substitua após implantar no Google Sheets)
+    const URL_PLANILHA = "https://script.google.com/macros/s/AKfycbwKc2ZmSeWWhBDihwE0mGT3rTWUzAeRejKpN02zqr7pYW13pEinJ-deGSy4r9fx01No/exec";
+
+    async function createTicket(data) {
+      const year = new Date().getFullYear();
+      const counterRef = db.collection('counters').doc(String(year));
+      
+      return db.runTransaction(async (transaction) => {
+        const counterDoc = await transaction.get(counterRef);
+        let seq = 1;
+        
+        if (!counterDoc.exists) {
+          transaction.set(counterRef, {seq: 1});
+        } else {
+          seq = counterDoc.data().seq + 1;
+          transaction.update(counterRef, {seq: seq});
+        }
+        
+        const protocol = `TI-${year}-` + String(seq).padStart(4, '0');
+        const ticketsRef = db.collection('tickets').doc();
+        
+        transaction.set(ticketsRef, {
+          protocolo: protocol,
+          setor: data.setor,
+          problema: data.problema,
+          solicitante: data.solicitante,
+          status: 'aberto',
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        
+        return protocol;
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      msg.style.display = 'none';
+      
+      const data = {
+        setor: document.getElementById('setor').value.trim(),
+        problema: document.getElementById('problema').value.trim(),
+        solicitante: document.getElementById('nome').value.trim()
+      };
+      
+      const submitButton = e.target.querySelector('button[type="submit"]');
+      const originalText = submitButton.innerText;
+      submitButton.innerText = 'Enviando...';
+      submitButton.disabled = true;
+
+      try {
+        // 1. Salva no Firebase
+        const protocol = await createTicket(data);
+
+        // 2. Espelha no Google Sheets
+        if (URL_PLANILHA !== "COLE_AQUI_O_URL_DO_SEU_APPS_SCRIPT") {
+          fetch(URL_PLANILHA, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              protocolo: protocol,
+              setor: data.setor,
+              solicitante: data.solicitante,
+              problema: data.problema,
+              status: 'aberto'
+            })
+          }).catch(err => console.error("Erro ao espelhar na planilha:", err));
+        }
+
+        // 3. Feedback ao usuário
+        msg.className = 'success';
+        msg.innerText = 'Solicitação enviada com sucesso. Protocolo: ' + protocol + '.';
+        msg.style.display = 'block';
+        form.reset();
+      } catch (err) {
+        console.error("Erro:", err);
+        msg.className = 'note';
+        msg.innerText = 'Ocorreu um erro ao enviar. Tente novamente.';
+        msg.style.display = 'block';
+      } finally {
+        submitButton.innerText = originalText;
+        submitButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
